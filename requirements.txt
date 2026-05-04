@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+python-dotenv
+GitPython
+openai
+python-frontmatter
+pydantic
+apscheduler

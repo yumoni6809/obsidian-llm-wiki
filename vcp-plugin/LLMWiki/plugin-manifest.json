@@ -1,0 +1,35 @@
+{
+  "manifestVersion": "1.0.0",
+  "name": "LLMWiki",
+  "displayName": "LLM Wiki 知识库检索",
+  "version": "1.0.0",
+  "description": "连接个人 Obsidian LLM Wiki 知识中转平台，支持搜索个人知识库和读取 Wiki 页面内容。适合查询技术笔记、学习记录、项目文档等个人知识。",
+  "author": "yumoni",
+  "pluginType": "synchronous",
+  "entryPoint": {
+    "type": "nodejs",
+    "command": "node LLMWiki.js"
+  },
+  "communication": {
+    "protocol": "stdio",
+    "timeout": 30000
+  },
+  "configSchema": {
+    "LLMWIKI_BASE_URL": "string",
+    "LLMWIKI_API_KEY": "string"
+  },
+  "capabilities": {
+    "invocationCommands": [
+      {
+        "commandIdentifier": "LLMWikiSearch",
+        "description": "搜索用户的个人 Obsidian LLM Wiki 知识库。返回与查询关键词相关的 Wiki 页面标题、来源路径和内容摘要。适合查询技术笔记、学习记录、博客文章、项目文档等个人知识。\n\n参数:\n- action (字符串, 必需): 固定为 'search'。\n- query (字符串, 必需): 搜索关键词或问题。\n- top_k (数字, 可选, 默认5): 返回的结果数量。\n\n调用格式:\n<<<[TOOL_REQUEST]>>>\ntool_name:「始」LLMWiki「末」,\naction:「始」search「末」,\nquery:「始」搜索关键词「末」,\ntop_k:「始」5「末」\n<<<[END_TOOL_REQUEST]>>>",
+        "example": "<<<[TOOL_REQUEST]>>>\ntool_name:「始」LLMWiki「末」,\naction:「始」search「末」,\nquery:「始」C语言指针「末」,\ntop_k:「始」3「末」\n<<<[END_TOOL_REQUEST]>>>"
+      },
+      {
+        "commandIdentifier": "LLMWikiPage",
+        "description": "读取指定 Wiki 页面的完整内容。wiki_path 从搜索结果中获取。\n\n参数:\n- action (字符串, 必需): 固定为 'page'。\n- wiki_path (字符串, 必需): Wiki 页面的文件名（如 'cs公开课__c__指针__a17331ba.md'）。\n\n调用格式:\n<<<[TOOL_REQUEST]>>>\ntool_name:「始」LLMWiki「末」,\naction:「始」page「末」,\nwiki_path:「始」页面文件名「末」\n<<<[END_TOOL_REQUEST]>>>",
+        "example": "<<<[TOOL_REQUEST]>>>\ntool_name:「始」LLMWiki「末」,\naction:「始」page「末」,\nwiki_path:「始」cs公开课__c__指针__a17331ba.md「末」\n<<<[END_TOOL_REQUEST]>>>"
+      }
+    ]
+  }
+}
