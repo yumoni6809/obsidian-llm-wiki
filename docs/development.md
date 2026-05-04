@@ -90,47 +90,21 @@ GitHub Obsidian 仓库
 | **工具函数** | `utils.py` | 状态文件读写、目录初始化 |
 | **主入口** | `main.py` | FastAPI 应用、路由、同步逻辑、日记聚合 |
 
-### 3.2 详细设计
+### 3.2 模块说明
 
 #### 3.2.1 配置管理 (`config.py`)
 
-使用 Pydantic `BaseSettings` 管理所有配置，支持 `.env` 文件和环境变量。
+使用 Pydantic `BaseSettings` 管理所有配置，支持 `.env` 文件和环境变量。配置分为以下几组：
 
-```python
-class Settings(BaseSettings):
-    # GitHub
-    GITHUB_REPO_URL: str
-    GITHUB_BRANCH: str = "main"
-    GITHUB_TOKEN: str = ""
-
-    # 路径
-    LOCAL_REPO_PATH: str = "/app/data/repo"
-    WIKI_PATH: str = "/app/data/wiki"
-    DB_PATH: str = "/app/data/wiki.db"
-    STATE_PATH: str = "/app/data/state.json"
-
-    # API 鉴权
-    API_KEY: str = "change-me"
-
-    # LLM
-    OPENAI_BASE_URL: str
-    OPENAI_API_KEY: str
-    OPENAI_MODEL: str
-
-    # 同步范围
-    INCLUDE_DIRS: str = ""
-    EXCLUDE_DIRS: str = ".git,.obsidian,.trash"
-    EXCLUDE_EXTS: str = ".png,.jpg,.jpeg,.gif,.webp,.mp4,.zip,.pdf"
-    MAX_CHARS_PER_FILE: int = 12000
-
-    # 自动同步
-    AUTO_SYNC_ENABLED: bool = True
-    SYNC_INTERVAL_MINUTES: int = 60
-
-    # 日记聚合
-    DIARY_AGGREGATE: bool = True
-    DIARY_PERIOD: str = "week"
-```
+| 配置组 | 包含的变量 | 说明 |
+|--------|-----------|------|
+| GitHub | `GITHUB_REPO_URL`、`GITHUB_BRANCH`、`GITHUB_TOKEN` | 仓库地址、分支、认证 Token |
+| 路径 | `LOCAL_REPO_PATH`、`WIKI_PATH`、`DB_PATH`、`STATE_PATH` | 容器内数据路径 |
+| API 鉴权 | `API_KEY` | 本服务的访问密钥 |
+| LLM | `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL` | LLM API 连接信息 |
+| 同步范围 | `INCLUDE_DIRS`、`EXCLUDE_DIRS`、`EXCLUDE_EXTS`、`MAX_CHARS_PER_FILE` | 文件过滤与截断 |
+| 自动同步 | `AUTO_SYNC_ENABLED`、`SYNC_INTERVAL_MINUTES` | 后台定时任务 |
+| 日记聚合 | `DIARY_AGGREGATE`、`DIARY_PERIOD` | 日记按周聚合 |
 
 #### 3.2.2 Git 同步 (`git_sync.py`)
 
@@ -141,11 +115,7 @@ class Settings(BaseSettings):
 
 #### 3.2.3 文件扫描 (`scanner.py`)
 
-```python
-def scan_markdown_files() -> list[dict]:
-    # 递归扫描 .md 文件
-    # 返回 [{"absolute_path": ..., "relative_path": ..., "sha256": ...}, ...]
-```
+递归扫描仓库目录中的 `.md` 文件，返回文件路径和 SHA256 哈希列表。
 
 - 按 `INCLUDE_DIRS` 过滤包含目录
 - 按 `EXCLUDE_DIRS` 排除目录
@@ -154,7 +124,7 @@ def scan_markdown_files() -> list[dict]:
 
 #### 3.2.4 内容清洗 (`parser.py`)
 
-`clean_for_llm(text)` 函数按顺序移除：
+`clean_for_llm()` 函数按顺序移除以下 Obsidian 专有语法：
 
 1. `---` frontmatter 分隔符
 2. Obsidian Callout 语法 `> [!note]`
@@ -176,70 +146,38 @@ def scan_markdown_files() -> list[dict]:
 5. 解析 JSON 提取各字段
 6. 格式化为 Markdown 保存
 
-**Wiki 输出格式**：
-```markdown
----
-source: 原始文件路径
-tags: [tag1, tag2]
-generated: 2026-05-04T12:00:00
----
+**Wiki 输出结构**：
 
-# 标题
+每个 Wiki 文件包含以下标准章节：
+- 概述
+- 核心要点
+- 详细解释
+- 关键术语
+- 实际应用
+- 扩展关联
+- 总结
 
-## 概述
-...
-
-## 核心要点
-...
-
-## 详细解释
-...
-
-## 关键术语
-...
-
-## 实际应用
-...
-
-## 扩展关联
-...
-
-## 总结
-...
-```
+文件头包含 YAML frontmatter，记录 `source`（原始文件路径）、`tags`（标签列表）和 `generated`（生成时间）。
 
 #### 3.2.6 全文检索 (`fts.py`)
 
-**数据库结构**：
+使用 SQLite FTS5 虚拟表实现全文检索，索引字段包括：
 
-```sql
-CREATE TABLE wiki_fts (
-    wiki_path TEXT PRIMARY KEY,
-    title TEXT,
-    tags TEXT,
-    summary TEXT,
-    content TEXT
-);
+| 字段 | 说明 |
+|------|------|
+| `wiki_path` | Wiki 文件路径（主键） |
+| `title` | Wiki 标题 |
+| `tags` | 标签（空格分隔） |
+| `summary` | 摘要 |
+| `content` | 正文内容 |
 
--- FTS5 虚拟表
-CREATE VIRTUAL TABLE wiki_fts USING fts5(
-    wiki_path, title, tags, summary, content,
-    content='wiki_fts', content_rowid='rowid'
-);
-```
-
-**搜索接口**：
-```python
-def search(query: str, top_k: int = 10) -> list[dict]:
-    # 使用 FTS5 MATCH 查询
-    # 返回 snippet 摘要
-```
+提供 `rebuild_index()` 全量重建和 `search(query, top_k)` 搜索两个核心接口。搜索结果包含 BM25 相关性评分和文本片段摘要。
 
 #### 3.2.7 日记聚合 (`main.py`)
 
 **检测逻辑** (`is_diary_file`)：
-- 根目录下的 `YYYY-MM-DD.md` 文件
-- `日记/` 子目录下的 `YYYY-MM-DD.md` 文件
+- 检测 `日记/` 目录下的文件
+- 文件名必须符合 `YYYY-MM-DD.md` 格式
 - 排除非日记文件：`周总结.md`、`月总结.md`、`年总结.md`
 
 **分组逻辑** (`group_diaries_by_week`)：
@@ -249,7 +187,7 @@ def search(query: str, top_k: int = 10) -> list[dict]:
 
 **生成逻辑** (`build_weekly_diary_wiki`)：
 1. 按日期排序该周的所有日记文件
-2. 拼接为 `## YYYY-MM-DD\n{content}` 格式
+2. 拼接为统一格式
 3. 使用 `DIARY_WEEKLY_PROMPT` 模板调用 LLM
 4. 生成周记 Wiki 包含：本周概览、每日要点、主题变化、情绪曲线等
 
@@ -273,11 +211,7 @@ def search(query: str, top_k: int = 10) -> list[dict]:
 
 ### 4.2 认证方式
 
-所有需要认证的端点通过 `X-API-Key` 请求头传递 API Key：
-
-```
-X-API-Key: your-api-key-here
-```
+所有需要认证的端点通过 `X-API-Key` 请求头传递 API Key。
 
 ### 4.3 接口详情
 
@@ -285,17 +219,13 @@ X-API-Key: your-api-key-here
 
 触发一次完整的同步流程（Git 拉取 → 扫描 → 生成 → 索引）。
 
-**响应**：
-```json
-{
-    "status": "ok",
-    "git": {"pulled": true, "commit": "abc1234"},
-    "files_total": 968,
-    "files_changed": 50,
-    "wiki_generated": 50,
-    "errors": []
-}
-```
+**响应**包含：
+- `status`：同步状态（`ok`、`skipped`、`error`）
+- `git`：Git 拉取信息（是否拉取、最新 commit）
+- `files_total`：总文件数
+- `files_changed`：变更文件数
+- `wiki_generated`：生成的 Wiki 数量
+- `errors`：错误列表
 
 **状态码**：
 - `200`：同步完成（即使有部分错误）
@@ -304,33 +234,17 @@ X-API-Key: your-api-key-here
 
 #### POST /search
 
-**请求体**：
-```json
-{
-    "query": "搜索关键词",
-    "top_k": 10
-}
-```
+搜索 Wiki 内容，返回匹配结果列表。
 
-**响应**：
-```json
-{
-    "results": [
-        {
-            "title": "Wiki 标题",
-            "wiki_path": "文件路径__hash.md",
-            "summary": "摘要",
-            "tags": ["tag1", "tag2"],
-            "score": 1.5,
-            "snippet": "匹配的文本片段..."
-        }
-    ]
-}
-```
+**请求体**：
+- `query`：搜索关键词
+- `top_k`：返回结果数量（默认 10）
+
+**响应**包含结果列表，每个结果包含：`title`、`wiki_path`、`summary`、`tags`、`score`（BM25 评分）、`snippet`（匹配片段）。
 
 #### GET /page/{path}
 
-返回 Wiki 原始 Markdown 内容。
+返回 Wiki 的原始 Markdown 内容。
 
 ---
 
@@ -391,34 +305,11 @@ X-API-Key: your-api-key-here
 
 ### 6.1 APScheduler 集成
 
-```python
-from apscheduler.schedulers.background import BackgroundScheduler
-
-scheduler = BackgroundScheduler()
-scheduler.add_job(
-    run_sync,
-    "interval",
-    minutes=settings.SYNC_INTERVAL_MINUTES,
-    id="auto_sync",
-    name=f"每 {settings.SYNC_INTERVAL_MINUTES} 分钟自动同步",
-)
-```
+使用 `BackgroundScheduler` 在后台定时执行同步任务，默认每 60 分钟触发一次。通过 `AUTO_SYNC_ENABLED` 和 `SYNC_INTERVAL_MINUTES` 环境变量控制。
 
 ### 6.2 同步锁
 
-使用 `threading.Lock` 防止自动同步和手动同步并发执行：
-
-```python
-_sync_lock = threading.Lock()
-
-def run_sync() -> dict:
-    if not _sync_lock.acquire(blocking=False):
-        return {"status": "skipped", "error": "sync already running"}
-    try:
-        return _do_sync()
-    finally:
-        _sync_lock.release()
-```
+使用 `threading.Lock` 防止自动同步和手动同步并发执行。当一个同步任务正在运行时，新的同步请求会被跳过并返回 `skipped` 状态，避免状态文件被并发写入导致数据丢失。
 
 ### 6.3 增量更新
 
@@ -432,50 +323,16 @@ def run_sync() -> dict:
 
 ### 7.1 Dockerfile
 
-```dockerfile
-FROM python:3.11-slim
-
-WORKDIR /app
-
-ARG HTTP_PROXY
-ARG HTTPS_PROXY
-
-RUN apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-EXPOSE 8000
-
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
+基于 `python:3.11-slim`，安装 `git` 和 Python 依赖。支持通过 `ARG HTTP_PROXY` / `ARG HTTPS_PROXY` 在构建时配置代理。
 
 ### 7.2 docker-compose.yml
 
-```yaml
-services:
-  obsidian-llm-wiki:
-    build:
-      context: .
-      args:
-        HTTP_PROXY: http://host.docker.internal:7897
-        HTTPS_PROXY: http://host.docker.internal:7897
-    container_name: obsidian-llm-wiki
-    ports:
-      - "8000:8000"
-    env_file:
-      - .env
-    environment:
-      - HTTP_PROXY=http://host.docker.internal:7897
-      - HTTPS_PROXY=http://host.docker.internal:7897
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes:
-      - ./data:/app/data
-    restart: unless-stopped
-```
+服务配置要点：
+- 通过 `build.args` 传递代理配置给构建过程
+- 通过 `environment` 设置运行时代理
+- `extra_hosts` 添加 `host.docker.internal` 映射宿主机
+- `volumes` 挂载 `./data:/app/data` 持久化数据
+- `env_file` 加载 `.env` 环境变量
 
 ### 7.3 数据卷
 
@@ -507,33 +364,26 @@ services:
 
 ### 9.1 添加新的清洗规则
 
-在 `app/parser.py` 的 `clean_for_llm()` 函数中添加新的正则替换：
-
-```python
-def clean_for_llm(text: str) -> str:
-    # ... 现有规则 ...
-    text = re.sub(r"你的新规则", "替换内容", text)
-    return text
-```
+在 `app/parser.py` 的 `clean_for_llm()` 函数中添加新的正则替换即可。该函数按顺序执行所有清洗规则，新增规则追加到末尾即可。
 
 ### 9.2 自定义 Wiki 输出格式
 
-修改 `app/prompts.py` 中的 `SYSTEM_PROMPT` 模板，调整 JSON Schema 和输出要求。
+修改 `app/prompts.py` 中的 `SYSTEM_PROMPT` 模板，调整 JSON Schema 和输出要求。Wiki Builder 会根据新的 JSON 结构解析 LLM 输出并生成对应的 Markdown。
 
 ### 9.3 添加新的聚合周期
 
 目前支持 `week`（周），可扩展为 `month`（月）：
 
-1. 在 `main.py` 中添加 `group_diaries_by_month()` 函数
-2. 在 `prompts.py` 中添加 `DIARY_MONTHLY_PROMPT` 模板
-3. 在 `run_sync()` 中根据 `DIARY_PERIOD` 配置选择分组策略
+1. 在 `main.py` 中添加新的分组函数（如 `group_diaries_by_month()`）
+2. 在 `prompts.py` 中添加对应的提示词模板
+3. 在同步流程中根据 `DIARY_PERIOD` 配置选择分组策略
 
 ### 9.4 接入其他存储后端
 
 当前使用 SQLite FTS5，可扩展为 Elasticsearch、MeiliSearch 等：
 
 1. 实现 `search()` 和 `rebuild_index()` 接口
-2. 在 `main.py` 中替换调用
+2. 在主入口模块中替换调用
 
 ---
 

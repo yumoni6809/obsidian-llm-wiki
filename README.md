@@ -11,7 +11,10 @@
 - **全文检索**：SQLite FTS5 提供高性能搜索
 - **增量更新**：基于 SHA256 去重，仅处理变更文件
 - **自动同步**：APScheduler 驱动的后台定时任务（默认每 60 分钟）
+- **VCP 集成**：可作为 VCP 插件，让 AI 助手直接调用 Wiki 搜索
 - **Docker 部署**：一键启动，开箱即用
+
+---
 
 ## 快速开始
 
@@ -25,7 +28,7 @@
 
 ```bash
 # 1. 克隆项目
-git clone https://github.com/yourname/obsidian-llm-wiki.git
+git clone https://github.com/yumoni6809/obsidian-llm-wiki.git
 cd obsidian-llm-wiki
 
 # 2. 配置环境变量
@@ -78,6 +81,8 @@ curl -X POST http://localhost:8000/search \
   -d '{"query": "搜索关键词", "top_k": 10}'
 ```
 
+---
+
 ## 系统架构
 
 ```
@@ -87,20 +92,22 @@ GitHub Obsidian 仓库
    [1] Git Clone / Pull
         │
         ▼
-   [2] Scanner 扫描 .md 文件
-        │  计算 SHA256，与 state.json 对比
+   [2] Scanner 扫描 .md 文件（SHA256 增量检测）
+        │
         ▼
    [3] Parser 清洗 Obsidian 语法
-        │  移除 Callout/WikiLink/Dataview 等
+        │
         ▼
-   [4] Wiki Builder 调用 LLM
-        │  生成结构化 Wiki（JSON 格式）
+   [4] Wiki Builder 调用 LLM 生成结构化 Wiki
+        │
         ▼
-   [5] FTS5 Indexer 写入 SQLite
-        │  title + tags + summary + content 全文索引
+   [5] FTS5 Indexer 写入 SQLite 全文索引
+        │
         ▼
-   [6] State 保存 → state.json
+   [6] State 保存（增量更新记录）
 ```
+
+---
 
 ## API 接口
 
@@ -113,29 +120,7 @@ GitHub Obsidian 仓库
 
 认证方式：请求头 `X-API-Key: your-api-key`
 
-### 搜索接口
-
-```json
-// POST /search
-{
-    "query": "搜索关键词",
-    "top_k": 10
-}
-
-// 响应
-{
-    "results": [
-        {
-            "title": "Wiki 标题",
-            "wiki_path": "文件路径__hash.md",
-            "summary": "摘要",
-            "tags": ["tag1", "tag2"],
-            "score": 1.5,
-            "snippet": "匹配的文本片段..."
-        }
-    ]
-}
-```
+---
 
 ## 日记聚合
 
@@ -177,33 +162,105 @@ GitHub Obsidian 仓库
 DIARY_AGGREGATE=false
 ```
 
-## 项目结构
+---
+
+## VCP 插件集成
+
+本项目可以作为 VCP（Virtual Chat Platform）的插件使用，让 AI 助手（如律/Ritsu）直接调用 Wiki 搜索和页面获取功能。
+
+### 前置条件
+
+| 组件 | 要求 |
+|------|------|
+| Node.js | ≥ 16.x |
+| VCP 系统 | 已部署运行 |
+| LLM Wiki | 已通过 Docker 启动且服务正常 |
+
+### 接入步骤
+
+#### 第一步：确认 LLM Wiki 服务可用
+
+```bash
+curl http://localhost:8000/health
+# 预期返回: {"status":"ok"}
+```
+
+#### 第二步：复制插件文件
+
+将 `vcp-plugin/LLMWiki/` 目录下的两个文件复制到 VCP 的插件目录：
 
 ```
-obsidian-llm-wiki/
-├── app/
-│   ├── __init__.py          # 包标记
-│   ├── main.py              # FastAPI 主入口、路由、同步逻辑、日记聚合
-│   ├── config.py            # 配置管理（Pydantic Settings）
-│   ├── auth.py              # API Key 鉴权
-│   ├── schemas.py           # 请求/响应数据模型
-│   ├── git_sync.py          # Git 克隆、拉取
-│   ├── scanner.py           # 文件扫描、SHA256 计算
-│   ├── parser.py            # Obsidian 语法清洗
-│   ├── wiki_builder.py      # LLM 调用、Wiki 生成
-│   ├── fts.py               # SQLite FTS5 全文检索
-│   ├── prompts.py           # LLM 提示词模板
-│   └── utils.py             # 工具函数
-├── docs/
-│   ├── development.md       # 开发文档
-│   └── usage.md             # 使用文档
-├── Dockerfile               # Docker 镜像定义
-├── docker-compose.yml       # Docker Compose 编排
-├── requirements.txt         # Python 依赖
-├── .env.example             # 环境变量示例
-├── .env                     # 环境变量（不提交）
-└── README.md                # 本文件
+源目录: llmwiki/vcp-plugin/LLMWiki/
+目标目录: Vcp-system/back/VCPToolBox/Plugin/LLMWiki/
 ```
+
+复制后的结构：
+```
+Vcp-system/back/VCPToolBox/Plugin/LLMWiki/
+├── plugin-manifest.json
+└── LLMWiki.js
+```
+
+#### 第三步：配置 VCP 环境变量
+
+编辑 `Vcp-system/back/VCPToolBox/config.env`：
+
+在 `[通用插件API密钥]` 区域添加：
+
+```env
+LLMWIKI_BASE_URL=http://localhost:8000
+LLMWIKI_API_KEY=your-secure-api-key
+```
+
+> `LLMWIKI_API_KEY` 的值需要与 LLM Wiki 的 `.env` 中 `API_KEY` 一致。
+
+#### 第四步：配置 Agent 提示词
+
+在你的 AI Agent 配置文件（如律的 `config.json`）的系统提示词中，添加 `{{VCPLLMWiki}}` 占位符：
+
+```
+你可以使用以下工具：
+{{VCPLLMWiki}}
+```
+
+VCP 会在启动时自动将插件的工具描述注入到该占位符位置。
+
+#### 第五步：重启 VCP
+
+```bash
+cd Vcp-system/back/VCPToolBox
+# 停止当前进程后重新启动
+node server.js
+```
+
+#### 第六步：测试
+
+在 VCP 聊天界面中对 AI 说：
+
+```
+帮我搜索一下指针相关的笔记
+```
+
+AI 应该会自动调用 LLM Wiki 搜索并返回结果。
+
+### 运行诊断脚本（可选）
+
+项目提供了一键诊断脚本，用于检查 VCP 接入是否正确：
+
+```bash
+# 在宿主机上运行
+cd llmwiki/vcp-plugin
+.\debug-llmwiki.ps1
+```
+
+该脚本会检查：
+- VCP 进程状态
+- 环境变量配置
+- 插件文件完整性
+- LLM Wiki 服务可达性
+- 插件脚本执行测试
+
+---
 
 ## 技术栈
 
@@ -215,23 +272,14 @@ obsidian-llm-wiki/
 - **容器化**：Docker + Docker Compose
 - **配置管理**：Pydantic Settings + python-dotenv
 
-## 依赖
-
-```
-fastapi
-uvicorn[standard]
-python-dotenv
-GitPython
-openai
-python-frontmatter
-pydantic
-apscheduler
-```
+---
 
 ## 文档
 
-- [开发文档](docs/development.md) - 架构设计、模块详解、数据库结构、扩展指南
-- [使用文档](docs/usage.md) - 安装配置、API 接口、日记聚合、故障排除
+- [开发文档](docs/development.md) - 架构设计、模块详解、扩展指南
+- [使用文档](docs/usage.md) - 安装配置、API 接口、日记聚合、VCP 集成、故障排除
+
+---
 
 ## 常见问题
 
@@ -239,7 +287,7 @@ apscheduler
 检查 `GITHUB_TOKEN` 是否有效，仓库 URL 是否正确。
 
 ### LLM API 调用失败
-检查 `OPENAI_BASE_URL` 和 `OPENAI_API_KEY` 是否正确。如果使用 frp 转发，确保隧道正常运行。
+检查 `OPENAI_BASE_URL` 和 `OPENAI_API_KEY` 是否正确。
 
 ### 搜索无结果
 手动重建索引：
@@ -250,6 +298,8 @@ docker exec obsidian-llm-wiki python -c "from app.fts import rebuild_index; rebu
 ### 代理问题
 如果需要代理访问外网，确保代理软件正在运行，并修改 `docker-compose.yml` 中的代理端口。
 
+---
+
 ## 性能参考
 
 | 指标 | 数值 |
@@ -259,6 +309,8 @@ docker exec obsidian-llm-wiki python -c "from app.fts import rebuild_index; rebu
 | 增量同步（少量变更） | < 2 分钟 |
 | FTS5 搜索响应 | < 100ms |
 | 内存占用 | ~200MB |
+
+---
 
 ## License
 
